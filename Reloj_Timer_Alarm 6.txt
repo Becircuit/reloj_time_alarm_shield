@@ -1,0 +1,139 @@
+/*
+    Install libraries on Arduino Library Manager.
+
+    TimerOne -  by Paul Stoffregen
+    TM1637 - by Avishay Orpaz
+*/
+
+#include <TimerOne.h>
+#include <TM1637Display.h>
+#define ON 1
+#define OFF 0
+
+int8_t TimeDisp[] = { 0x01, 0x01, 0x05, 0x09 };
+unsigned char ClockPoint = 1;
+unsigned char Update;
+unsigned char halfsecond = 0;
+unsigned char second;
+unsigned char minute = 59;
+unsigned char hour = 11;
+
+
+#define CLK 9  //pins definitions for TM1637 and can be changed to other ports
+#define DIO 8
+TM1637Display display(CLK, DIO);
+
+//===Buttons definitions====
+const int NUM_BUTTON = 3;
+const int buttonPin[NUM_BUTTON] = { 2, 3, 4 };  // the number of the pushbutton pin
+int buttonState[NUM_BUTTON];                    // the current reading from the input pin
+int lastButtonState[NUM_BUTTON];                // the previous reading from the input pin
+unsigned long lastDebounceTime[NUM_BUTTON];     // the last time the output pin was toggled
+unsigned long debounceDelay = 50;               // the debounce time; increase if the output flickers
+
+const int buzzerPin = 5;
+
+void setup() {
+  Serial.begin(9600);
+
+  for (int i = 0; i < NUM_BUTTON; i++) {
+    pinMode(buttonPin[i], INPUT_PULLUP);
+  }
+
+  display.setBrightness(1);
+
+  Timer1.initialize(500000);          //timing for 500ms
+  Timer1.attachInterrupt(TimingISR);  //declare the interrupt serve routine:TimingISR
+}
+
+void loop() {
+  if (Update == ON) {
+    TimeUpdate();
+    
+  }
+
+  readButtons();
+}
+
+void TimingISR() {
+  halfsecond++;
+  Update = ON;
+  if (halfsecond == 2) {
+    second++;
+    if (second == 60) {
+      minute++;
+      if (minute == 60) {
+        hour++;
+        if (hour == 24) {
+          hour = 0;
+        }
+        minute = 0;
+      }
+      second = 0;
+    }
+    halfsecond = 0;
+  }
+  // Serial.println(second);
+  ClockPoint = (~ClockPoint) & 0x01;
+}
+
+void TimeUpdate(void) {
+
+  TimeDisp[0] = hour / 10;
+  TimeDisp[1] = hour % 10;
+  TimeDisp[2] = minute / 10;
+  TimeDisp[3] = minute % 10;
+
+ int timeValue=TimeDisp[0]*1000+TimeDisp[1]*100+TimeDisp[2]*10+TimeDisp[3]*1;
+
+  if (ClockPoint) {
+    
+   display.showNumberDecEx(timeValue, (0x80 >> 1), true);
+  
+  } else {
+   
+    display.showNumberDecEx(timeValue, (0x00 >> 1), true);
+  }
+
+ // Serial.println(timeValue);
+
+  Update = OFF;
+}
+
+void readButtons() {
+  for (int i = 0; i < NUM_BUTTON; i++) {
+    // read the state of the switch into a local variable:
+    int reading = digitalRead(buttonPin[i]);
+
+    // If the switch changed, due to noise or pressing:
+    if (reading != lastButtonState[i]) {
+      // reset the debouncing timer
+      lastDebounceTime[i] = millis();
+    }
+
+    if ((millis() - lastDebounceTime[i]) > debounceDelay) {
+
+      // if the button state has changed:
+      if (reading != buttonState[i]) {
+        buttonState[i] = reading;
+
+        // only toggle the LED if the new button state is HIGH
+        if (buttonState[i] == LOW) {
+          Serial.println(i);
+
+          if (i == 0) hour++;
+          if (i == 1) hour--;
+
+          pinMode(buzzerPin, OUTPUT);
+          tone(buzzerPin, 1000, 100);
+          delay(150);
+          pinMode(buzzerPin, INPUT);
+        }
+      }
+    }
+
+
+    // save the reading. Next time through the loop, it'll be the lastButtonState:
+    lastButtonState[i] = reading;
+  }
+}
